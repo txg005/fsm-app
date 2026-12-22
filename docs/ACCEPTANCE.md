@@ -6,7 +6,29 @@
 
 Документ фиксирует выполненные проверки, пользовательские сообщения о ручном прогоне и ещё не проверенные сценарии. Успешная сборка не означает исполнения instrumentation tests или полной приёмки на физическом устройстве.
 
-## Актуальный статус: main `c651a29…`
+## Актуальный статус: main `2e92d14…`
+
+После объединения PR №14–20 проверен exact main **`2e92d14c312bc532447174fc03ac71e68b6c1aa8`**: [итоговый CI run 51152562525](https://github.com/txg005/fsm-app/actions/runs/51152562525). Все 6 checks завершились успешно.
+
+| Среда / источник | Фактический результат | Граница вывода |
+| --- | --- | --- |
+| CI Backend PostgreSQL | **9 unit + 17 integration**, 0 failures/errors/skips; `installDist` PASS | Hosted Linux + PostgreSQL 15.10 + контролируемые JVM fault/replay тесты (`PR #14`, `PR #16`); не физическое отключение питания |
+| CI Android build | **25 JVM**, 0 failures/errors/skips; `lintDebug` + app/test APK PASS | Проверка сборки и JVM-тестов; не гарантия совместимости debug-подписи с локально установленным APK |
+| CI Android regression & force-stop (API36) | **21 instrumentation**, 0 failures/errors/skips + **Process restart** (`seed=1 passed; verify=1 passed`) | Hosted API36/KVM; `am force-stop --user 0` без сети (offline proof), не низкоуровневый LMK и не все версии Android |
+| CI Service HTTP E2E (API36, native PG16) | **Service E2E PASS** (реальный UI → `dataSync` FGS → Ktor/PG16 `160016` → `CLOSED` UI) | Одиночный позитивный сквозной прогон на hosted-эмуляторе; Worker изолирован задержкой для проверки именно Service |
+| CI Interrupted Service cancel/retry E2E | **Interrupted Service E2E PASS** (реальный `ABANDON` и повтор с прежними ключами без дубликатов) | Контролируемое прерывание тестовым harness против реального Ktor/PG16; не полная матрица OEM-остановок |
+| CI Permission UI & Photo Picker (API36) | **Permission UI PASS** (`started=2 passed=2`, без `-g`) | Реальный системный отказ GPS (`DENIED`) и отмена Photo Picker на API36/KVM; не проверяет реальный GPS-приёмник и камеру |
+
+### Что добавилось после PR №12 (`c651a29…` → `2e92d14…`)
+
+- **PR №14 & PR №16 (надёжность backend)**: добавлены тесты реального процесса Netty + PostgreSQL на потерю ответа после commit (точный replay по `operationId` без дубликатов) и падение JVM до SQL commit после записи фото (восстановление и очистка без дубликатов).
+- **PR №15 (`force-stop` restart proof)**: двухфазный `ProcessRestartTest` в offline-эмуляторе подтвердил смену PID после `am force-stop`, сохранность локальных фото/Room и восстановление `RUNNING` → `PENDING` без дубликатов.
+- **PR №18 & PR №19 (сквозные Service E2E)**: подтверждена реальная работа `SyncService` (`dataSync`, foreground-уведомление, обновление UI через Room/Flow) против живого Ktor/PostgreSQL 16 как в штатном проходе, так и при отмене/прерывании (`ABANDON`) с безопасным повтором.
+- **PR №20 (реальные системные диалоги API36)**: подтверждён реальный отказ в системном диалоге геолокации (`LocationDto.missing("DENIED")`, сохранение черновика/фото/Outbox) и отмена нативного Photo Picker (`GLOBAL_ACTION_BACK` без искажения черновика). Для поиска обычной кнопки отказа `permission_deny_button` тест получает точный resource namespace установленного `PermissionController` через публичные API `PackageManager`/`Resources` (так как manifest package `com.google.android.permissioncontroller` отличается от resource namespace `com.android.permissioncontroller`).
+
+**Это не all-acceptance PASS на физическом устройстве.** Реальная камера, реальный GPS-приёмник, физический телефон и прочие версии Android в облачном CI не проверяются.
+
+## Предыдущая CI-точка: main `c651a29…`
 
 После объединения PR9–12 проверен exact main **`c651a29c659f79baa3f39e5d8ef61d56300d0856`**: [итоговый CI run 39797634913](https://github.com/txg005/fsm-app/actions/runs/39797634913). Это evidence объединённого кода, не прогноз результата следующего docs PR.
 
@@ -87,31 +109,33 @@ XML-сводки тестов сверены координатором. Пол�
 
 6. Android Stage3: реальный RED на очереди локальных сохранений устранён минимальным pending-count fix; неизменённый regression и остальные20 instrumentation cases прошли в итоговом merged run выше.
 
+7. Android PR #20: разрешение namespace ресурсов `PermissionController` через публичные API для стабильного поиска `permission_deny_button` на API 36.
+
 QA: все перечисленные блокирующие замечания закрыты в границах целевого review. Это не утверждение об отсутствии любых дефектов.
 
 ## Непроверенное и ограничения
 
-- Baseline gap исполнения14 tests закрыт: итоговый CI реально выполнил21 (15 Room/media/engine +6 lifecycle/Compose). Ограниченный landscape/Activity recreation покрыт на одном API36 hosted-эмуляторе, не на физическом телефоне и не во всех отказах live backend.
-- Физический Android-телефон: камера/Photo Picker, GPS, Keystore, разрешения, FGS и ограничения конкретного производителя.
-- Полная матрица landscape/клавиатуры/rotation на других устройствах, process death/force-stop/timeout/cancel и переключения аккаунтов во время реальной передачи. Шесть Stage3 UI tests выше закрывают ограниченный Activity recreation, но не заменяют эту UI/ОС матрицу. Новые process-death и Netty packet-drop проверки ещё не выполнены.
+- Облачный CI выполнил полный набор тестов (backend 9+17, Android 25 JVM + 21 ordinary + `force-stop` restart + Service E2E + interrupted Service E2E + permission/picker UI) на одном hosted-эмуляторе API 36 (`google_apis`, `x86_64`, KVM), но не на физическом телефоне и не на других версиях API.
+- Физический Android-телефон: реальная съёмка камерой, получение реальных спутниковых/сетевых GPS-координат, Keystore на железе, FGS-таймауты (`onTimeout`) и ограничения конкретного производителя (OEM).
+- Отдельные сценарии ручной матрицы: отказ `POST_NOTIFICATIONS` с последующей синхронизацией, одновременное переключение аккаунтов при активном Service и `location off` / `approximate` / `GPS timeout`.
 - Docker: локальный запуск на Windows подтверждён пользователем; формальные контейнерные/volume durability tests, уничтожение питания, перезапуск хоста и потеря диска не выполнялись.
 - Production TLS/reverse proxy, публичное развёртывание, нагрузка и исчерпывающий security/fuzz testing не проверены.
 - Room schema v1: upgrade migration не заявляется. После аварии до callback камеры может остаться приватный scratch-файл без автоматического срока очистки.
 - Foreground Service не гарантирует бессмертие процесса или отправку после force-stop. Очередь сохраняется, выполнение зависит от разрешённых Android условий запуска.
 
-## Непройденная ручная матрица Stage3
+## Оставшаяся ручная матрица
 
-Это оставшаяся ручная матрица, не протокол полного успешного прогона. Ограниченные автоматические результаты Stage3 приведены отдельно выше. Для каждой строки записать commit/APK origin, устройство/API, точные шаги, результат и evidence без секретов/точных координат. Подпись APK проверять отдельно; тестовые данные не сбрасывать ради результата.
+Ниже — сводка матрицы приёмки после закрытия автоматических проверок `PR #14–20` на API 36/KVM. Для ручных прогонов записывать commit/APK origin, устройство/API, точные шаги, результат и evidence без секретов/точных координат. Подпись APK проверять отдельно; тестовые данные не сбрасывать ради результата.
 
 | Проверка | Что считать успехом | Статус |
 | --- | --- | --- |
-| Portrait/landscape всех5 основных экранов, IME/прокрутка | Кнопки/ошибки доступны, сохранённый ввод/выбранная заявка не теряются | CI Stage3: ограниченно проверено на API36; полная ручная/device матрица не пройдена |
-| Activity recreation с сохранённым draft и при передаче | Сохранённые поля/фото/route согласованы; ACK/CLOSED не выдуман | CI Stage3: local draft/QUEUED/Room ACK → UI проверены; реальный Service E2E не пройден |
-| Реальный process stop/reopen offline, затем Service retry | UUID/frozen bytes/local media сохранены; итоговое закрытие одно | Пользовательский основной прогон есть; полная контролируемая матрица не пройдена |
-| Cancel/Home/возврат, notifications denied, FGS ограничения | Нет false ACK, отмена передачи не отменяет close; продолжение только допустимым ОС способом | Не зафиксировано полностью |
-| GPS denied/approximate/disabled/timeout + camera/picker cancel | Честный MISSING либо свежий fix, фото/результат не теряются | Один фото/GPS user report есть; полная матрица не пройдена |
-| Account switch во время pending/Service, auth expiry | Нет чужих данных/отправки, повторный вход тем же пользователем сохраняет очередь | Межаккаунтный user report есть; конкурентная матрица не пройдена |
-| Физический телефон/OEM background и permissions | Согласованный сценарий на записанной модели/API | Не выполнено |
+| Portrait/landscape всех 5 основных экранов, IME/прокрутка | Кнопки/ошибки доступны, сохранённый ввод/выбранная заявка не теряются | CI: проверено на API36 (`LifecycleUiTest`); полная матрица устройств не пройдена |
+| Activity recreation с сохранённым draft и при передаче | Сохранённые поля/фото/route согласованы; ACK/CLOSED не выдуман | CI: `LifecycleUiTest` + `ServiceE2ETest` (реальный Service + Ktor/PG16) PASS |
+| Реальный process `force-stop`/reopen offline, затем Service retry | UUID/frozen bytes/local media сохранены; итоговое закрытие одно | CI: `ProcessRestartTest` (API36 `am force-stop`) PASS + пользовательский прогон |
+| Cancel/Home/возврат, notifications denied, FGS ограничения | Нет false ACK, отмена передачи не отменяет close; продолжение только допустимым ОС способом | CI: прерванный Service cancel/retry (`PR #19`) PASS; отказ `POST_NOTIFICATIONS` и FGS `onTimeout` вручную/отдельно |
+| GPS denied/approximate/disabled/timeout + camera/picker cancel | Честный MISSING либо свежий fix, фото/результат не теряются | CI: реальный GPS `DENIED` и Photo Picker cancel (`PR #20`) PASS; `approximate`/`disabled`/`timeout`/камера на реальном железе — вручную |
+| Account switch во время pending/Service, auth expiry | Нет чужих данных/отправки, повторный вход тем же пользователем сохраняет очередь | Межаккаунтный user report есть + backend scope/replay тесты PASS; конкурентная матрица в UI не пройдена |
+| Физический телефон/OEM background и реальные камера/GPS | Согласованный сценарий на записанной модели/API | Не выполнено |
 
 ## Debug APK и повторяемая демонстрация
 

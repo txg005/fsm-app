@@ -30,13 +30,18 @@ docker compose up --build -d
 
 ## Статус проверки
 
-Актуальная проверенная исходная точка: main `c651a29c659f79baa3f39e5d8ef61d56300d0856` после объединения PR9–12. [Итоговый CI run 39797634913](https://github.com/txg005/fsm-app/actions/runs/39797634913): backend **9 unit + 15 PostgreSQL integration**, Android **25 JVM + 21 реально исполненный instrumentation test на API36/KVM**, все без failures/errors/skips; lint — **0 errors**, оба APK и backend installDist — PASS. Число предупреждений последнего lint здесь не пересчитывалось; 19 warnings относится к прежнему baseline.
+Актуальная проверенная точка `main`: **`2e92d14c312bc532447174fc03ac71e68b6c1aa8`** (после объединения PR №1–20). [Итоговый CI run 51152562525](https://github.com/txg005/fsm-app/actions/runs/51152562525) прошёл все 6 проверок без ошибок и пропусков:
+- **Backend PostgreSQL**: **9 unit + 17 PostgreSQL integration**, `installDist` PASS (включая проверки потери ответа Netty и pre-commit crash recovery).
+- **Android SDK36 build and lint**: **25 JVM**, `lintDebug`, `assembleDebug`, `assembleDebugAndroidTest` PASS.
+- **Android 21-case regression & process restart (API36/KVM)**: **21 instrumentation test** + две раздельные фазы `am force-stop` (`seed=1 passed; verify=1 passed`, сохранение PID/очереди/фото).
+- **Android Service real HTTP & live UI (API36, native PG16)**: два сквозных прогона с настоящим `dataSync` Foreground Service и реальным Ktor/PostgreSQL 16 — обычный сценарий закрытия и прерывание (`ABANDON`) с повтором без дубликатов.
+- **Android real permission denial & Photo Picker cancellation (API36)**: `started=2 passed=2`, свежая установка без `-g` — реальный отказ системного диалога геолокации (`DENIED` без потери черновика/фото и с постановкой в `QUEUED`) и отмена нативного Photo Picker.
 
-Stage3 проверил landscape/IME и Activity recreation пяти основных экранов в одном hosted-эмуляторе. Регрессия выявила преждевременный сброс `saving` при очереди локальных записей; после минимального pending-count fix повторный прогон GREEN. Четыре новые HTTP/PostgreSQL-регрессии покрывают upload/replay, дедупликацию фото и доступ к историческим receipts/фото. Подробности и сохранённая история baseline — в [ACCEPTANCE.md](docs/ACCEPTANCE.md).
+Подробная история проверок, Stage3/Stage4 evidence и сохранённый baseline — в [ACCEPTANCE.md](docs/ACCEPTANCE.md).
 
-Отдельно пользователь сообщил об успешных Windows wrapper `--version` для обоих проектов, backend `test installDist`, Android unit/lint/debug APK и эмуляторном сценарии нового UI: engineer2, фото/GPS, два ACK и подтверждённое CLOSED. Это пользовательские сообщения, **не автоматическая Windows/device-матрица**. История первого этапа сохранена в [ACCEPTANCE.md](docs/ACCEPTANCE.md).
+Отдельно пользователь сообщил об успешных Windows wrapper `--version` для обоих проектов, backend `test installDist`, Android unit/lint/debug APK и эмуляторном сценарии нового UI: engineer2, фото/GPS, два ACK и подтверждённое CLOSED. Это пользовательские сообщения, **не автоматическая Windows/device-матрица**.
 
-Полной приёмки пока нет: физический телефон, process death/force-stop, полный lifecycle/permission/Service E2E и Netty packet-drop остаются отдельными проверками. Activity recreation не равна process death; переход Room ACK → UI не доказывает реальную передачу Service. Instrumentation использует Room/fixtures/mock HTTP, не настоящий backend. CI APK не обещает обновление уже установленного APK: debug-подписи разных сред могут различаться; не удаляйте приложение/данные для обхода несовпадения. Условия повторной демонстрации и сохранности данных — в [DEMO.md](docs/DEMO.md).
+Остаётся за рамками облачного CI: физический Android-телефон (реальная камера, реальный GPS, OEM-политики FGS и Keystore), прочие версии API/экраны, отказ `POST_NOTIFICATIONS`/таймаут FGS, переключение аккаунтов во время активной передачи, долговечность Docker volumes и production HTTPS. CI APK не обещает обновление уже установленного APK: debug-подписи разных сред могут различаться; не удаляйте приложение/данные для обхода несовпадения. Условия повторной демонстрации и сохранности данных — в [DEMO.md](docs/DEMO.md).
 
 ## Документы проекта
 
