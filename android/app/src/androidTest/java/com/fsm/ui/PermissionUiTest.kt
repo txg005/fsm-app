@@ -6,8 +6,10 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.res.Resources
 import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
@@ -92,7 +94,7 @@ class PermissionUiTest {
             denyTimeoutOwner=null; denyTimeoutObservation=null
         }
     }
-    private val SOURCE_LINE_LIMIT=397
+    private val SOURCE_LINE_LIMIT=418
     @get:Rule val rules:RuleChain=RuleChain.outerRule(sanitized).around(compose)
     private val instrumentation=InstrumentationRegistry.getInstrumentation()
     private val app get()=instrumentation.targetContext.applicationContext as FsmApp
@@ -250,7 +252,25 @@ class PermissionUiTest {
             }
         } finally { windows.forEach { it.recycle() } }
     }
-    private fun clickOrdinaryDeny(packageName:String,transitionDeadline:Long) {
+    private fun resolveOrdinaryDenyViewId(controllerActivity:ActivityInfo):String {
+        val appInfo=requireNotNull(controllerActivity.applicationInfo)
+        val res=app.packageManager.getResourcesForApplication(appInfo)
+        val candidatePackages=(listOf(
+            controllerActivity.labelRes,controllerActivity.icon,controllerActivity.theme,
+            controllerActivity.descriptionRes,controllerActivity.logo,
+            appInfo.labelRes,appInfo.icon,appInfo.theme,appInfo.descriptionRes,appInfo.logo
+        ).filter { it!=0 && (it ushr 24)!=0x01 }
+            .mapNotNull { resId -> try { res.getResourcePackageName(resId) } catch(_:Resources.NotFoundException) { null } } +
+            controllerActivity.packageName).distinct()
+        val denyId=candidatePackages.mapNotNull { pkg ->
+            res.getIdentifier("permission_deny_button","id",pkg).takeIf { it!=0 }
+        }.distinct().single()
+        check((denyId ushr 24)!=0x01)
+        val resPkg=res.getResourcePackageName(denyId)
+        check(resPkg!="android" && res.getResourceTypeName(denyId)=="id" && res.getResourceEntryName(denyId)=="permission_deny_button")
+        return res.getResourceName(denyId).also { check(it=="$resPkg:id/permission_deny_button") }
+    }
+    private fun clickOrdinaryDeny(windowPackage:String,denyViewId:String,transitionDeadline:Long) {
         denyTimeoutOwner=null; denyTimeoutObservation=null
         var last=DenyObservation()
         val budget=transitionDeadline-SystemClock.elapsedRealtime(); check(budget>0)
@@ -262,8 +282,8 @@ class PermissionUiTest {
                     val root=focused.singleOrNull()?.root
                     if(root==null) { last=DenyObservation(DenyBranch.NO_FOCUSED_ROOT); return@waitUntil false }
                     try {
-                        if(root.packageName?.toString()!=packageName) { last=DenyObservation(DenyBranch.OTHER_PACKAGE); return@waitUntil false }
-                        val nodes=root.findAccessibilityNodeInfosByViewId("$packageName:id/permission_deny_button")
+                        if(root.packageName?.toString()!=windowPackage) { last=DenyObservation(DenyBranch.OTHER_PACKAGE); return@waitUntil false }
+                        val nodes=root.findAccessibilityNodeInfosByViewId(denyViewId)
                         try {
                             var v=ObservedFlag.UNKNOWN; var e=ObservedFlag.UNKNOWN; var c=ObservedFlag.UNKNOWN
                             // Capture ONLY getters the existing short-circuit filter already reads.
@@ -309,10 +329,11 @@ class PermissionUiTest {
             Intent("android.content.pm.action.REQUEST_PERMISSIONS"),PackageManager.MATCH_DEFAULT_ONLY)).activityInfo
         check(controllerActivity.applicationInfo.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)!=0)
         val controller=controllerActivity.packageName
+        val denyViewId=resolveOrdinaryDenyViewId(controllerActivity)
         val denyDeadline=SystemClock.elapsedRealtime()+remaining()
         compose.onNodeWithText("Сохранить закрытие и поставить в очередь").performScrollTo().performClick()
         // Real ordinary deny, not revoke/grant, don't-ask-again, a seeded result, or direct callback.
-        clickOrdinaryDeny(controller,denyDeadline)
+        clickOrdinaryDeny(controller,denyViewId,denyDeadline)
         waitFor { denied() && model.route=="detail" && !model.busy && !model.saving && model.results.single().lifecycle=="QUEUED" }
         idle()
         compose.onNodeWithText("Результат: Закрытие сохранено на устройстве; ожидает подтверждения сервера").assertExists()

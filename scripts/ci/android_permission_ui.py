@@ -27,7 +27,7 @@ STATUS_LABELS = {'-1': 'ERROR', '-2': 'FAILURE', '-3': 'IGNORED', '-4': 'ASSUMPT
 UNKNOWN_DIAGNOSTIC = 'method=UNKNOWN status=UNKNOWN'
 TEST_DIAGNOSTIC = UNKNOWN_DIAGNOSTIC
 ASSERTION_TYPES = ('TIMEOUT', 'ASSERTION', 'SECURITY', 'STATE', 'OTHER')
-TEST_LINE_LIMIT = 397  # Exact reviewed Android V1 sanitizer bound, not wrapper stack line.
+TEST_LINE_LIMIT = 418  # Exact reviewed Android V1 sanitizer bound, not wrapper stack line.
 ASSERTION_DIAGNOSTIC = ('UNKNOWN', ())
 DENY_DIAGNOSTIC = None
 DENY_OBSERVATIONS = frozenset({
